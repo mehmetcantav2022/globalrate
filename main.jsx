@@ -54,7 +54,7 @@ function App(){
  const [connected,setConnected]=useState(false),[lang,setLang]=useState('EN'),[favorites,setFavorites]=useState(['BTC','EUR/USD','XAU/USD']),[mobile,setMobile]=useState(false);
  const [fxError,setFxError]=useState(false),[metalError,setMetalError]=useState(false),[metalStale,setMetalStale]=useState(false),[cryptoStale,setCryptoStale]=useState(true);
  const t=TEXT[lang],locale=LOCALES[lang],rtl=lang==='AR';
- useEffect(()=>{try{const saved=JSON.parse(localStorage.getItem('globalrate:favorites')||'null');if(Array.isArray(saved))setFavorites(saved.filter(x=>INITIAL.some(a=>a.symbol===x)));}catch{}},[]);
+ useEffect(()=>{try{const saved=JSON.parse(localStorage.getItem('globalrate:favorites')||'null');if(Array.isArray(saved))setFavorites(saved.filter(x=>typeof x==='string'&&x.length<=24));}catch{}},[]);
  useEffect(()=>{try{localStorage.setItem('globalrate:favorites',JSON.stringify(favorites));}catch{}},[favorites]);
  useEffect(()=>{const id=setInterval(()=>{setCryptoStale(!cryptoTime||Date.now()-Date.parse(cryptoTime)>30000);},5000);return()=>clearInterval(id);},[cryptoTime]);
  useEffect(()=>{document.documentElement.lang=locale;document.documentElement.dir=rtl?'rtl':'ltr';},[locale,rtl]);
@@ -73,7 +73,7 @@ function App(){
     const available=Object.keys(table).filter(code=>!['XAU','XAG','XPT','XPD','XDR'].includes(code));
     const latestDate=Object.values(dates).filter(Boolean).sort().slice(-1)[0]||'';
     setRates(table);setRateDates(dates);setCurrencies(available.sort());setRateTime(latestDate);setFxError(false);
-    setAssets(prev=>prev.map(a=>a.kind==='Forex'?(Number.isFinite(Number(table[a.pair]))&&Number(table[a.pair])>0?{...a,price:a.inverse?1/Number(table[a.pair]):Number(table[a.pair]),rateDate:dates[a.pair]||null,source:'Frankfurter reference'}:{...a,price:null,rateDate:null,source:'Frankfurter reference'}):a));
+    setAssets(prev=>{const oldFx=prev.filter(a=>a.kind==='Forex');const other=prev.filter(a=>a.kind!=='Forex');const updatedFx=oldFx.map(a=>Number.isFinite(Number(table[a.pair]))&&Number(table[a.pair])>0?{...a,price:a.inverse?1/Number(table[a.pair]):Number(table[a.pair]),rateDate:dates[a.pair]||null,source:'Frankfurter reference'}:{...a,price:null,rateDate:null,source:'Frankfurter reference'});const known=new Set(updatedFx.map(a=>a.pair));const extra=available.filter(code=>code!=='USD'&&!known.has(code)).map(code=>({symbol:'USD/'+code,name:code,kind:'Forex',pair:code,price:table[code],change:null,rateDate:dates[code]||null,source:'Frankfurter reference'}));return [...updatedFx,...extra,...other];});
    }catch{if(active)setFxError(true);}
   };
   load(); const id=setInterval(load,6*60*60*1000);
@@ -117,10 +117,10 @@ function App(){
   return()=>{stopped=true;clearTimeout(retryTimer);if(ws){ws.onclose=null;ws.close();}};
  },[]);
 
- const filtered=useMemo(()=>assets.filter(a=>(filter==='All'||a.kind===filter)&&(`${a.symbol} ${a.nameKey?t[a.nameKey]:a.metal?t[a.name]:a.name}`.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)))),[assets,filter,query,locale,lang]);
+ const filtered=useMemo(()=>assets.filter(a=>(filter==='All'||a.kind===filter)&&(`${a.symbol} ${a.nameKey?t[a.nameKey]:a.kind==='Forex'?(new Intl.DisplayNames([locale],{type:'currency'}).of(a.pair)||a.pair):a.metal?t[a.name]:a.name}`.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)))),[assets,filter,query,locale,lang]);
  const converted=useMemo(()=>{const n=Number(amount);return amount!==''&&Number.isFinite(n)&&n>=0&&Number.isFinite(rates[base])&&Number.isFinite(rates[quote])?n/rates[base]*rates[quote]:null;},[amount,base,quote,rates]);
  const toggleFav=s=>setFavorites(v=>v.includes(s)?v.filter(x=>x!==s):[...v,s]);
- const displayName=a=>a.nameKey?t[a.nameKey]:a.metal?t[a.name]:a.disabled?t[a.name]:a.name;
+ const displayName=a=>a.nameKey?t[a.nameKey]:a.kind==='Forex'?(new Intl.DisplayNames([locale],{type:'currency'}).of(a.pair)||a.pair):a.metal?t[a.name]:a.disabled?t[a.name]:a.name;
  const displaySource=a=>a.kind==='Forex'?(fxError?t.stale:t.dailyRates):a.kind==='Metals'?(metalError||metalStale?t.stale:t.goldSource):a.kind==='Crypto'?(cryptoStale?t.stale:t.binance):t.notConnected;
  const priceDigits=a=>a.kind==='Crypto'?(a.price>100?2:4):a.kind==='Forex'?(a.price>100?3:5):2;
  const categories=['Forex','Crypto','Metals','Indices'];
