@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://globalrate.pages.dev/sitemap.xml
