@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowLeftRight, Bell, ChartNoAxesCombined, ChevronDown, CircleHelp, Clock3, Globe2, Menu, Search, ShieldCheck, Star, TrendingUp, Wallet, X } from 'lucide-react';
+import { Activity, ArrowLeftRight, ChartNoAxesCombined, ChevronDown, CircleHelp, Clock3, Globe2, Menu, Search, ShieldCheck, Star, TrendingUp, Wallet, X } from 'lucide-react';
 import './style.css';
 
 const LANGS = ['EN','TR','DE','ES','FR','AR'];
@@ -129,7 +129,7 @@ function App(){
    <div className="sidebar-bottom"><div className="privacy"><ShieldCheck size={16}/><span>{t.publicData}<br/><small>{t.noAccount}</small></span></div><div className="side-foot">GLOBALRATE v1.1 · FREE</div></div>
   </aside>
   <main className="main">
-   <header className="topbar"><button className="iconbtn mobile-only" onClick={()=>setMobile(true)}><Menu/></button><div className="breadcrumb">{t.markets} <span>/</span> <b>{tab==='Overview'?t.overview:tab==='Markets'?t.markets:tab==='Converter'?t.converter:tab==='Watchlist'?t.watchlist:t.analysis}</b></div><div className="top-actions"><div className="market-status"><i className={connected&&!cryptoStale?'live-dot':'idle-dot'}/>{connected&&!cryptoStale?t.cryptoConnected:t.referenceMode}</div><select className="lang" value={lang} onChange={e=>setLang(e.target.value)} aria-label="Language">{LANGS.map(x=><option key={x}>{x}</option>)}</select><button className="iconbtn" title={t.comingSoon}><Bell size={18}/></button></div></header>
+   <header className="topbar"><button className="iconbtn mobile-only" onClick={()=>setMobile(true)}><Menu/></button><div className="breadcrumb">{t.markets} <span>/</span> <b>{tab==='Overview'?t.overview:tab==='Markets'?t.markets:tab==='Converter'?t.converter:tab==='Watchlist'?t.watchlist:t.analysis}</b></div><div className="top-actions"><div className="market-status"><i className={connected&&!cryptoStale?'live-dot':'idle-dot'}/>{connected&&!cryptoStale?t.cryptoConnected:t.referenceMode}</div><select className="lang" value={lang} onChange={e=>setLang(e.target.value)} aria-label="Language">{LANGS.map(x=><option key={x}>{x}</option>)}</select></div></header>
    <div className="content">
     <div className="welcome"><div><div className="eyebrow"><span className="eyebrow-line"/> {t.globalOverview}</div><h1>{t.headline}<br/><em>{t.headline2}</em></h1><p className="subtitle">{t.subtitle}</p></div><div className="date-chip"><Clock3 size={15}/><span>{t.localTime}</span><b>{new Date().toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})}</b></div></div>
     <div className="notice"><CircleHelp size={17}/><span><b>{t.transparency}</b> {t.transparencyText}</span></div>
