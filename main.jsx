@@ -66,7 +66,7 @@ function App(){
     const r=await fetch('https://api.frankfurter.dev/v1/latest?base=USD',{cache:'no-store'});
     if(!r.ok) throw new Error('FX request failed');
     const d=await r.json(); if(!active)return;
-    const table={USD:1,...d.rates}; setRates(table); setRateTime(d.date||''); setFxError(false);
+    const table={USD:1,...d.rates}; setRates(table); setCurrencies(['USD',...Object.keys(d.rates||{})].filter((v,i,a)=>a.indexOf(v)===i).sort()); setRateTime(d.date||''); setFxError(false);
     setAssets(prev=>prev.map(a=>a.kind==='Forex'&&Number.isFinite(Number(table[a.pair]))&&Number(table[a.pair])>0 ? {...a,price:a.inverse?1/Number(table[a.pair]):Number(table[a.pair]),source:'Frankfurter reference'} : a));
    }catch{if(active)setFxError(true);}
   };
@@ -83,8 +83,8 @@ function App(){
     const d=await r.json(); if(!active)return;
     const updated=d.price_as_of||d.updated_at||'';const goldPrice=Number(d.spot_usd_oz);const silverPrice=Number(d.silver_usd_oz);
     setAssets(prev=>prev.map(a=>a.metal==='gold'?{...a,price:Number.isFinite(goldPrice)&&goldPrice>0?goldPrice:null,change:null,source:'XAUS spot API'}:a.metal==='silver'?{...a,price:Number.isFinite(silverPrice)&&silverPrice>0?silverPrice:null,change:null,source:'XAUS spot API'}:a));
-    setMetalTime(updated);setMetalStale(d.stale===true||(updated&&Number.isFinite(Date.parse(updated))&&Date.now()-Date.parse(updated)>5*60*1000));setMetalError(false);
-   }catch{if(active)setMetalError(true);}
+    const updatedMs=typeof updated==='number'?updated:Date.parse(updated);setMetalTime(updated);setMetalStale(d.stale===true||(Number.isFinite(updatedMs)&&Date.now()-updatedMs>5*60*1000));setMetalError(false);
+   }catch{if(active){setMetalError(true);setMetalStale(true);}}
   };
   load();const id=setInterval(load,60000);
   return()=>{active=false;clearInterval(id)};
@@ -104,7 +104,7 @@ function App(){
      }catch{}
     };
     ws.onerror=()=>{setConnected(false);};
-    ws.onclose=()=>{setConnected(false);if(!stopped){retryTimer=setTimeout(connect,delay);delay=Math.min(delay*2,30000);}};
+    ws.onclose=()=>{setConnected(false);setCryptoStale(true);if(!stopped){retryTimer=setTimeout(connect,delay);delay=Math.min(delay*2,30000);}};
    }catch{setConnected(false);if(!stopped)retryTimer=setTimeout(connect,delay);}
   };
   connect();
@@ -115,7 +115,7 @@ function App(){
  const converted=useMemo(()=>{const n=Number(amount);return amount!==''&&Number.isFinite(n)&&n>=0&&Number.isFinite(rates[base])&&Number.isFinite(rates[quote])?n/rates[base]*rates[quote]:null;},[amount,base,quote,rates]);
  const toggleFav=s=>setFavorites(v=>v.includes(s)?v.filter(x=>x!==s):[...v,s]);
  const displayName=a=>a.nameKey?t[a.nameKey]:a.metal?t[a.name]:a.disabled?t[a.name]:a.name;
- const displaySource=a=>a.kind==='Forex'?t.dailyRates:a.kind==='Metals'?(metalStale?t.stale:t.goldSource):a.kind==='Crypto'?(cryptoStale?t.stale:t.binance):t.notConnected;
+ const displaySource=a=>a.kind==='Forex'?(fxError?t.stale:t.dailyRates):a.kind==='Metals'?(metalError||metalStale?t.stale:t.goldSource):a.kind==='Crypto'?(cryptoStale?t.stale:t.binance):t.notConnected;
  const priceDigits=a=>a.kind==='Crypto'?(a.price>100?2:4):a.kind==='Forex'?(a.price>100?3:5):2;
  const categories=['Forex','Crypto','Metals','Indices'];
  const categoryLabel=k=>t[k.toLowerCase()]||k;
@@ -131,23 +131,23 @@ function App(){
   <main className="main">
    <header className="topbar"><button className="iconbtn mobile-only" onClick={()=>setMobile(true)}><Menu/></button><div className="breadcrumb">{t.markets} <span>/</span> <b>{tab==='Overview'?t.overview:tab==='Markets'?t.markets:tab==='Converter'?t.converter:tab==='Watchlist'?t.watchlist:t.analysis}</b></div><div className="top-actions"><div className="market-status"><i className={connected?'live-dot':'idle-dot'}/>{connected&&!cryptoStale?t.cryptoConnected:t.referenceMode}</div><select className="lang" value={lang} onChange={e=>setLang(e.target.value)} aria-label="Language">{LANGS.map(x=><option key={x}>{x}</option>)}</select><button className="iconbtn" title={t.comingSoon}><Bell size={18}/></button></div></header>
    <div className="content">
-    <div className="welcome"><div><div className="eyebrow"><span className="eyebrow-line"/> {t.globalOverview}</div><h1>{t.headline}<br/><em>{t.headline2}</em></h1><p className="subtitle">{t.subtitle}</p></div><div className="date-chip"><Clock3 size={15}/><span>{t.localTime}</span><b>{new Date().toLocaleDateString(locale)}</b></div></div>
+    <div className="welcome"><div><div className="eyebrow"><span className="eyebrow-line"/> {t.globalOverview}</div><h1>{t.headline}<br/><em>{t.headline2}</em></h1><p className="subtitle">{t.subtitle}</p></div><div className="date-chip"><Clock3 size={15}/><span>{t.localTime}</span><b>{new Date().toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})}</b></div></div>
     <div className="notice"><CircleHelp size={17}/><span><b>{t.transparency}</b> {t.transparencyText}</span></div>
-    <section className="stats-grid">
+    {tab==='Overview'&&<section className="stats-grid">
      <div className="stat-card"><div className="stat-head">{t.cryptoStream} <span className={connected?'mini-live':'mini-muted'}>{connected&&!cryptoStale?t.live:t.offline}</span></div><div className="stat-value">{connected&&!cryptoStale?t.connected:t.waiting}</div><div className="stat-sub">{t.binance}</div></div>
      <div className="stat-card"><div className="stat-head">{t.fxReference} <span className="mini-muted">{t.daily}</span></div><div className="stat-value">{rateTime||t.waiting}</div><div className="stat-sub">{fxError?t.sourceUnavailable:t.dailyRates}</div></div>
      <div className="stat-card"><div className="stat-head">{t.tracked}</div><div className="stat-value">{assets.length}</div><div className="stat-sub">{t.categoriesCount}</div></div>
      <div className="stat-card"><div className="stat-head">{t.dataCost}</div><div className="stat-value">$0</div><div className="stat-sub">{t.free}</div></div>
-    </section>
-    <section className="panel converter-panel"><div className="panel-title"><div><div className="eyebrow">{t.quickTool}</div><h2>{t.currencyConverter}</h2></div><span className="pill">{t.referenceRate}</span></div><div className="converter-row"><div className="amount-field"><label>{t.youSend}</label><div className="amount-control"><input type="number" min="0" value={amount} onChange={e=>setAmount(e.target.value)}/><select value={base} onChange={e=>setBase(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div></div><button className="swap" aria-label="Swap currencies" onClick={()=>{setBase(quote);setQuote(base)}}><ArrowLeftRight size={18}/></button><div className="amount-field"><label>{t.youReceive}</label><div className="amount-control result"><strong>{converted===null?'—':fmt(converted,4,locale)}</strong><select value={quote} onChange={e=>setQuote(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div></div></div><div className="converter-foot">{rateTime?`${t.referenceDate} ${rateTime}`:t.loadingRates} · {t.bankNote}</div></section>
-    <section className="market-layout">
+    </section>}
+    {(tab==='Overview'||tab==='Converter')&&<section className="panel converter-panel"><div className="panel-title"><div><div className="eyebrow">{t.quickTool}</div><h2>{t.currencyConverter}</h2></div><span className="pill">{t.referenceRate}</span></div><div className="converter-row"><div className="amount-field"><label>{t.youSend}</label><div className="amount-control"><input type="number" min="0" value={amount} onChange={e=>setAmount(e.target.value)}/><select value={base} onChange={e=>setBase(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div></div><button className="swap" aria-label="Swap currencies" onClick={()=>{setBase(quote);setQuote(base)}}><ArrowLeftRight size={18}/></button><div className="amount-field"><label>{t.youReceive}</label><div className="amount-control result"><strong>{converted===null?'—':fmt(converted,4,locale)}</strong><select value={quote} onChange={e=>setQuote(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div></div></div><div className="converter-foot">{rateTime?`${t.referenceDate} ${rateTime}`:t.loadingRates} · {t.bankNote}</div></section>}
+    {(tab==='Overview'||tab==='Markets'||tab==='Watchlist')&&<section className="market-layout">
      <div className="panel market-panel"><div className="panel-title"><div><div className="eyebrow">{t.marketWatch}</div><h2>{tab==='Watchlist'?t.yourWatchlist:t.popular}</h2></div><button className="text-btn" onClick={()=>setTab('Markets')}>{t.viewAll} <ChevronDown size={14}/></button></div>
       <div className="filters">{['All','Forex','Crypto','Metals','Indices'].map(f=><button key={f} className={filter===f?'selected':''} onClick={()=>setFilter(f)}>{f==='All'?t.all:categoryLabel(f)}</button>)}<div className="searchbox"><Search size={15}/><input placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/></div></div>
       <div className="table-wrap"><table><thead><tr><th>{t.asset}</th><th>{t.price}</th><th>{t.change24}</th><th>{t.source}</th><th/></tr></thead><tbody>{filtered.filter(a=>tab!=='Watchlist'||favorites.includes(a.symbol)).map(a=><tr key={a.symbol}><td><div className="asset"><div className="coin">{a.symbol.slice(0,1)}</div><div><b>{a.symbol}</b><small>{displayName(a)}</small></div></div></td><td className="price">{a.price!==null&&Number.isFinite(a.price)?fmt(a.price,priceDigits(a),locale):<span className="muted">{t.notAvailable}</span>}</td><td>{a.disabled?<span className="muted">—</span>:a.change!==null&&a.change!==0?<span className={a.change>0?'positive':'negative'}>{a.change>0?'+':''}{fmt(a.change,2,locale)}%</span>:<span className="muted">—</span>}</td><td><span className="source-tag">{displaySource(a)}</span></td><td><button className={`star-btn ${favorites.includes(a.symbol)?'saved':''}`} onClick={()=>toggleFav(a.symbol)} aria-label="Toggle favorite"><Star size={16} fill={favorites.includes(a.symbol)?'currentColor':'none'}/></button></td></tr>)}</tbody></table>{filtered.filter(a=>tab!=='Watchlist'||favorites.includes(a.symbol)).length===0&&<div className="empty">{t.noMatches}</div>}</div><div className="table-foot">{t.tableFoot}</div>
      </div>
      <div className="panel chart-panel"><div className="panel-title"><div><div className="eyebrow">{t.marketSnapshot}</div><h2>{t.marketPulse}</h2></div><span className="chart-icon"><TrendingUp size={18}/></span></div><div className="pulse-list"><div><span><Activity size={15}/> {t.cryptoFeed}</span><b className={connected&&!cryptoStale?'positive':'muted'}>{connected&&!cryptoStale?t.connected:t.notConnected}</b></div><div><span><Clock3 size={15}/> {t.fxDate}</span><b>{rateTime||t.unavailable}</b></div><div><span><Wallet size={15}/> {t.metalUpdated}</span><b>{metalError?t.sourceUnavailable:metalTime?`${timeFmt(metalTime,locale)}${metalStale?' · '+t.stale:''}`:t.waiting}</b></div><div><span><Clock3 size={15}/> {t.cryptoUpdated}</span><b>{cryptoTime?`${timeFmt(cryptoTime,locale)}${cryptoStale?' · '+t.stale:''}`:t.unavailable}</b></div></div><div className="chart-disclaimer">{t.illustrative} {t.indexNote}</div></div>
-    </section>
-    <section className="bottom-grid"><div className="panel mini-panel"><div className="eyebrow">{t.insight}</div><h3>{t.understand}</h3><p>{t.disclaimer}</p></div><div className="panel mini-panel"><div className="eyebrow">{t.promise}</div><h3>{t.clearSources}</h3><p>{t.promiseText}</p></div></section>
+    </section>}
+    {(tab==='Overview'||tab==='Market analysis')&&<section className="bottom-grid"><div className="panel mini-panel"><div className="eyebrow">{t.insight}</div><h3>{t.understand}</h3><p>{t.disclaimer}</p></div><div className="panel mini-panel"><div className="eyebrow">{t.promise}</div><h3>{t.clearSources}</h3><p>{t.promiseText}</p></div></section>}
     <footer><div className="footer-brand">GLOBALRATE</div><div>{t.about} · {t.contact} · {t.privacy} · {t.terms}</div><div>{t.copyright}</div></footer>
    </div>
   </main>
