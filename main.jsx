@@ -54,6 +54,7 @@ function App(){
  const [connected,setConnected]=useState(false),[lang,setLang]=useState('EN'),[favorites,setFavorites]=useState(['BTC','EUR/USD','XAU/USD']),[mobile,setMobile]=useState(false);
  const [fxError,setFxError]=useState(false),[metalError,setMetalError]=useState(false),[metalStale,setMetalStale]=useState(false),[cryptoStale,setCryptoStale]=useState(true);
  const t=TEXT[lang],locale=LOCALES[lang],rtl=lang==='AR';
+ const currencyNames=useMemo(()=>new Intl.DisplayNames([locale],{type:'currency'}),[locale]);
  useEffect(()=>{try{const saved=JSON.parse(localStorage.getItem('globalrate:favorites')||'null');if(Array.isArray(saved))setFavorites(saved.filter(x=>typeof x==='string'&&x.length<=24));}catch{}},[]);
  useEffect(()=>{try{localStorage.setItem('globalrate:favorites',JSON.stringify(favorites));}catch{}},[favorites]);
  useEffect(()=>{const id=setInterval(()=>{setCryptoStale(!cryptoTime||Date.now()-Date.parse(cryptoTime)>30000);},5000);return()=>clearInterval(id);},[cryptoTime]);
@@ -117,7 +118,7 @@ function App(){
   return()=>{stopped=true;clearTimeout(retryTimer);if(ws){ws.onclose=null;ws.close();}};
  },[]);
 
- const filtered=useMemo(()=>assets.filter(a=>(filter==='All'||a.kind===filter)&&(`${a.symbol} ${a.nameKey?t[a.nameKey]:a.kind==='Forex'?(new Intl.DisplayNames([locale],{type:'currency'}).of(a.pair)||a.pair):a.metal?t[a.name]:a.name}`.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)))),[assets,filter,query,locale,lang]);
+ const filtered=useMemo(()=>assets.filter(a=>(filter==='All'||a.kind===filter)&&(`${a.symbol} ${a.nameKey?t[a.nameKey]:a.kind==='Forex'?(currencyNames.of(a.pair)||a.pair):a.metal?t[a.name]:a.name}`.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)))),[assets,filter,query,locale,lang]);
  const converted=useMemo(()=>{const n=Number(amount);return amount!==''&&Number.isFinite(n)&&n>=0&&Number.isFinite(rates[base])&&Number.isFinite(rates[quote])?n/rates[base]*rates[quote]:null;},[amount,base,quote,rates]);
  const toggleFav=s=>setFavorites(v=>v.includes(s)?v.filter(x=>x!==s):[...v,s]);
  const displayName=a=>a.nameKey?t[a.nameKey]:a.kind==='Forex'?(new Intl.DisplayNames([locale],{type:'currency'}).of(a.pair)||a.pair):a.metal?t[a.name]:a.disabled?t[a.name]:a.name;
