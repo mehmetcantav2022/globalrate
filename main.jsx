@@ -52,19 +52,22 @@ function App(){
  const [base,setBase]=useState('USD'),[quote,setQuote]=useState('EUR'),[amount,setAmount]=useState('100');
  const [rateTime,setRateTime]=useState(''),[cryptoTime,setCryptoTime]=useState(''),[metalTime,setMetalTime]=useState('');
  const [connected,setConnected]=useState(false),[lang,setLang]=useState('EN'),[favorites,setFavorites]=useState(['BTC','EUR/USD','XAU/USD']),[mobile,setMobile]=useState(false);
- const [fxError,setFxError]=useState(false),[metalError,setMetalError]=useState(false);
+ const [fxError,setFxError]=useState(false),[metalError,setMetalError]=useState(false),[metalStale,setMetalStale]=useState(false),[cryptoStale,setCryptoStale]=useState(true);
  const t=TEXT[lang],locale=LOCALES[lang],rtl=lang==='AR';
+ useEffect(()=>{try{const saved=JSON.parse(localStorage.getItem('globalrate:favorites')||'null');if(Array.isArray(saved))setFavorites(saved.filter(x=>INITIAL.some(a=>a.symbol===x)));}catch{}},[]);
+ useEffect(()=>{try{localStorage.setItem('globalrate:favorites',JSON.stringify(favorites));}catch{}},[favorites]);
+ useEffect(()=>{const id=setInterval(()=>{setCryptoStale(!cryptoTime||Date.now()-Date.parse(cryptoTime)>30000);},5000);return()=>clearInterval(id);},[cryptoTime]);
  useEffect(()=>{document.documentElement.lang=locale;document.documentElement.dir=rtl?'rtl':'ltr';},[locale,rtl]);
 
  useEffect(()=>{
   let active=true;
   const load=async()=>{
    try{
-    const r=await fetch('https://api.frankfurter.dev/v1/latest?base=USD');
+    const r=await fetch('https://api.frankfurter.dev/v1/latest?base=USD',{cache:'no-store'});
     if(!r.ok) throw new Error('FX request failed');
     const d=await r.json(); if(!active)return;
     const table={USD:1,...d.rates}; setRates(table); setRateTime(d.date||''); setFxError(false);
-    setAssets(prev=>prev.map(a=>a.kind==='Forex'&&table[a.pair] ? {...a,price:a.inverse?1/table[a.pair]:table[a.pair],source:'Frankfurter / ECB'} : a));
+    setAssets(prev=>prev.map(a=>a.kind==='Forex'&&Number.isFinite(Number(table[a.pair]))&&Number(table[a.pair])>0 ? {...a,price:a.inverse?1/Number(table[a.pair]):Number(table[a.pair]),source:'Frankfurter reference'} : a));
    }catch{if(active)setFxError(true);}
   };
   load(); const id=setInterval(load,6*60*60*1000);
@@ -75,12 +78,12 @@ function App(){
   let active=true;
   const load=async()=>{
    try{
-    const r=await fetch('https://xaus.com/api/v1/spot');
+    const r=await fetch('https://xaus.com/api/v1/spot',{cache:'no-store'});
     if(!r.ok) throw new Error('Metal request failed');
     const d=await r.json(); if(!active)return;
-    const updated=d.price_as_of||d.updated_at||'';
-    setAssets(prev=>prev.map(a=>a.metal==='gold'?{...a,price:Number.isFinite(d.spot_usd_oz)?d.spot_usd_oz:null,change:null,source:'XAUS spot API'}:a.metal==='silver'?{...a,price:Number.isFinite(d.silver_usd_oz)?d.silver_usd_oz:null,change:null,source:'XAUS spot API'}:a));
-    setMetalTime(updated);setMetalError(false);
+    const updated=d.price_as_of||d.updated_at||'';const goldPrice=Number(d.spot_usd_oz);const silverPrice=Number(d.silver_usd_oz);
+    setAssets(prev=>prev.map(a=>a.metal==='gold'?{...a,price:Number.isFinite(goldPrice)&&goldPrice>0?goldPrice:null,change:null,source:'XAUS spot API'}:a.metal==='silver'?{...a,price:Number.isFinite(silverPrice)&&silverPrice>0?silverPrice:null,change:null,source:'XAUS spot API'}:a));
+    setMetalTime(updated);setMetalStale(d.stale===true||(updated&&Number.isFinite(Date.parse(updated))&&Date.now()-Date.parse(updated)>5*60*1000));setMetalError(false);
    }catch{if(active)setMetalError(true);}
   };
   load();const id=setInterval(load,60000);
@@ -92,12 +95,12 @@ function App(){
   const connect=()=>{
    if(stopped)return;
    try{
-    ws=new WebSocket('wss://stream.binance.com:9443/stream?streams=btcusdt@ticker/ethusdt@ticker/solusdt@ticker/bnbusdt@ticker');
+    ws=new WebSocket('wss://data-stream.binance.vision:443/stream?streams=btcusdt@ticker/ethusdt@ticker/solusdt@ticker/bnbusdt@ticker');
     ws.onopen=()=>{if(!stopped){setConnected(true);delay=1500;}};
     ws.onmessage=(e)=>{
      try{const msg=JSON.parse(e.data).data;if(!msg?.s)return;
       setAssets(prev=>prev.map(a=>a.stream===msg.s.toLowerCase()?{...a,price:Number(msg.c),change:Number(msg.P),source:'Binance WebSocket'}:a));
-      setCryptoTime(new Date().toISOString());
+      setCryptoTime(new Date(Number(msg.E)||Date.now()).toISOString());setCryptoStale(false);
      }catch{}
     };
     ws.onerror=()=>{setConnected(false);};
@@ -108,11 +111,11 @@ function App(){
   return()=>{stopped=true;clearTimeout(retryTimer);if(ws){ws.onclose=null;ws.close();}};
  },[]);
 
- const filtered=useMemo(()=>assets.filter(a=>(filter==='All'||a.kind===filter)&&(`${a.symbol} ${a.name}`.toLowerCase().includes(query.toLowerCase()))),[assets,filter,query]);
- const converted=useMemo(()=>rates[base]&&rates[quote]?Number(amount||0)/rates[base]*rates[quote]:null,[amount,base,quote,rates]);
+ const filtered=useMemo(()=>assets.filter(a=>(filter==='All'||a.kind===filter)&&(`${a.symbol} ${displayName(a)}`.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)))),[assets,filter,query,locale,lang]);
+ const converted=useMemo(()=>{const n=Number(amount);return amount!==''&&Number.isFinite(n)&&n>=0&&Number.isFinite(rates[base])&&Number.isFinite(rates[quote])?n/rates[base]*rates[quote]:null;},[amount,base,quote,rates]);
  const toggleFav=s=>setFavorites(v=>v.includes(s)?v.filter(x=>x!==s):[...v,s]);
  const displayName=a=>a.nameKey?t[a.nameKey]:a.metal?t[a.name]:a.disabled?t[a.name]:a.name;
- const displaySource=a=>a.kind==='Forex'?t.dailyRates:a.kind==='Metals'?t.goldSource:a.kind==='Crypto'?t.binance:t.notConnected;
+ const displaySource=a=>a.kind==='Forex'?t.dailyRates:a.kind==='Metals'?(metalStale?t.stale:t.goldSource):a.kind==='Crypto'?(cryptoStale?t.stale:t.binance):t.notConnected;
  const priceDigits=a=>a.kind==='Crypto'?(a.price>100?2:4):a.kind==='Forex'?(a.price>100?3:5):2;
  const categories=['Forex','Crypto','Metals','Indices'];
  const categoryLabel=k=>t[k.toLowerCase()]||k;
@@ -142,7 +145,7 @@ function App(){
       <div className="filters">{['All','Forex','Crypto','Metals','Indices'].map(f=><button key={f} className={filter===f?'selected':''} onClick={()=>setFilter(f)}>{f==='All'?t.all:categoryLabel(f)}</button>)}<div className="searchbox"><Search size={15}/><input placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/></div></div>
       <div className="table-wrap"><table><thead><tr><th>{t.asset}</th><th>{t.price}</th><th>{t.change24}</th><th>{t.source}</th><th/></tr></thead><tbody>{filtered.filter(a=>tab!=='Watchlist'||favorites.includes(a.symbol)).map(a=><tr key={a.symbol}><td><div className="asset"><div className="coin">{a.symbol.slice(0,1)}</div><div><b>{a.symbol}</b><small>{displayName(a)}</small></div></div></td><td className="price">{a.price!==null&&Number.isFinite(a.price)?fmt(a.price,priceDigits(a),locale):<span className="muted">{t.notAvailable}</span>}</td><td>{a.disabled?<span className="muted">—</span>:a.change!==null&&a.change!==0?<span className={a.change>0?'positive':'negative'}>{a.change>0?'+':''}{fmt(a.change,2,locale)}%</span>:<span className="muted">—</span>}</td><td><span className="source-tag">{displaySource(a)}</span></td><td><button className={`star-btn ${favorites.includes(a.symbol)?'saved':''}`} onClick={()=>toggleFav(a.symbol)} aria-label="Toggle favorite"><Star size={16} fill={favorites.includes(a.symbol)?'currentColor':'none'}/></button></td></tr>)}</tbody></table>{filtered.filter(a=>tab!=='Watchlist'||favorites.includes(a.symbol)).length===0&&<div className="empty">{t.noMatches}</div>}</div><div className="table-foot">{t.tableFoot}</div>
      </div>
-     <div className="panel chart-panel"><div className="panel-title"><div><div className="eyebrow">{t.marketSnapshot}</div><h2>{t.marketPulse}</h2></div><span className="chart-icon"><TrendingUp size={18}/></span></div><div className="pulse-list"><div><span><Activity size={15}/> {t.cryptoFeed}</span><b className={connected?'positive':'muted'}>{connected?t.connected:t.notConnected}</b></div><div><span><Clock3 size={15}/> {t.fxDate}</span><b>{rateTime||t.unavailable}</b></div><div><span><Wallet size={15}/> {t.metalUpdated}</span><b>{metalTime?timeFmt(metalTime,locale):metalError?t.sourceUnavailable:t.waiting}</b></div><div><span><Clock3 size={15}/> {t.cryptoUpdated}</span><b>{cryptoTime?timeFmt(cryptoTime,locale):t.unavailable}</b></div></div><div className="chart-disclaimer">{t.illustrative} {t.indexNote}</div></div>
+     <div className="panel chart-panel"><div className="panel-title"><div><div className="eyebrow">{t.marketSnapshot}</div><h2>{t.marketPulse}</h2></div><span className="chart-icon"><TrendingUp size={18}/></span></div><div className="pulse-list"><div><span><Activity size={15}/> {t.cryptoFeed}</span><b className={connected?'positive':'muted'}>{connected?t.connected:t.notConnected}</b></div><div><span><Clock3 size={15}/> {t.fxDate}</span><b>{rateTime||t.unavailable}</b></div><div><span><Wallet size={15}/> {t.metalUpdated}</span><b>{metalError?t.sourceUnavailable:metalTime?`${timeFmt(metalTime,locale)}${metalStale?' · '+t.stale:''}`:t.waiting}</b></div><div><span><Clock3 size={15}/> {t.cryptoUpdated}</span><b>{cryptoTime?`${timeFmt(cryptoTime,locale)}${cryptoStale?' · '+t.stale:''}`:t.unavailable}</b></div></div><div className="chart-disclaimer">{t.illustrative} {t.indexNote}</div></div>
     </section>
     <section className="bottom-grid"><div className="panel mini-panel"><div className="eyebrow">{t.insight}</div><h3>{t.understand}</h3><p>{t.disclaimer}</p></div><div className="panel mini-panel"><div className="eyebrow">{t.promise}</div><h3>{t.clearSources}</h3><p>{t.promiseText}</p></div></section>
     <footer><div className="footer-brand">GLOBALRATE</div><div>{t.about} · {t.contact} · {t.privacy} · {t.terms}</div><div>{t.copyright}</div></footer>
